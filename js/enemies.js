@@ -437,10 +437,14 @@ class Enemy {
 
     draw(ctx, camera) {
         if (!this.active) return;
-        
+
         const screenX = this.x - camera.x;
         const screenY = this.y - camera.y;
-        
+
+        // Skip off-screen enemies
+        if (screenX < -this.radius * 2 || screenX > camera.width + this.radius * 2 ||
+            screenY < -this.radius * 2 || screenY > camera.height + this.radius * 2) return;
+
         ctx.save();
         
         // Hit flash
@@ -543,10 +547,17 @@ class EnemyPool {
     }
 
     draw(ctx, camera) {
+        // Skip off-screen enemies
+        const margin = 50;
         for (const enemy of this.pool) {
+            if (!enemy.active) continue;
+            const screenX = enemy.x - camera.x;
+            const screenY = enemy.y - camera.y;
+            if (screenX < -margin || screenX > camera.width + margin ||
+                screenY < -margin || screenY > camera.height + margin) continue;
             enemy.draw(ctx, camera);
         }
-    }
+    },
 
     getActive() {
         return this.pool.filter(e => e.active);

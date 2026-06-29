@@ -126,10 +126,12 @@ class Particle {
 }
 
 class ParticleSystem {
-    constructor(poolSize = 500) {
+    constructor(poolSize = 300) { // Reduced pool size
         this.pool = [];
         this.poolSize = poolSize;
         this.initPool();
+        this.lastCameraX = 0;
+        this.lastCameraY = 0;
     }
 
     initPool() {
@@ -154,6 +156,7 @@ class ParticleSystem {
     }
 
     burst(x, y, count, speed, life, size, color, options = {}) {
+        count = Math.min(count, 15); // Limit particles
         for (let i = 0; i < count; i++) {
             const angle = (Math.PI * 2 / count) * i + Utils.randomFloat(-0.2, 0.2);
             const spd = speed * Utils.randomFloat(0.5, 1.5);
@@ -164,16 +167,17 @@ class ParticleSystem {
         }
     }
 
-    explosion(x, y, count = 20, size = 8) {
+    explosion(x, y, count = 12, size = 8) {
         const colors = [Colors.DANGER, Colors.GOLD, '#FF8800', '#FFFF00'];
+        count = Math.min(count, 12);
         for (let i = 0; i < count; i++) {
             const angle = Utils.randomFloat(0, Math.PI * 2);
-            const speed = Utils.randomFloat(2, 8);
+            const speed = Utils.randomFloat(2, 6);
             const vx = Math.cos(angle) * speed;
             const vy = Math.sin(angle) * speed;
             const particleSize = size * Utils.randomFloat(0.3, 1.5);
             const color = Utils.randomElement(colors);
-            this.emit(x, y, vx, vy, 30 + Utils.random(0, 20), particleSize, color, {
+            this.emit(x, y, vx, vy, 20 + Utils.random(0, 10), particleSize, color, {
                 gravity: 0.15,
                 friction: 0.98,
                 shrink: true
@@ -181,7 +185,8 @@ class ParticleSystem {
         }
     }
 
-    smoke(x, y, count = 5) {
+    smoke(x, y, count = 3) {
+        count = Math.min(count, 3);
         for (let i = 0; i < count; i++) {
             const vx = Utils.randomFloat(-0.5, 0.5);
             const vy = Utils.randomFloat(-1, -0.5);
@@ -194,13 +199,14 @@ class ParticleSystem {
         }
     }
 
-    spark(x, y, count = 10) {
+    spark(x, y, count = 5) {
+        count = Math.min(count, 5);
         for (let i = 0; i < count; i++) {
             const angle = Utils.randomFloat(0, Math.PI * 2);
             const speed = Utils.randomFloat(3, 10);
             const vx = Math.cos(angle) * speed;
             const vy = Math.sin(angle) * speed;
-            this.emit(x, y, vx, vy, 15 + Utils.random(0, 15), 3, Colors.ACCENT, {
+            this.emit(x, y, vx, vy, 10 + Utils.random(0, 10), 3, Colors.ACCENT, {
                 type: 'spark',
                 friction: 0.95,
                 rotation: angle,
@@ -209,33 +215,36 @@ class ParticleSystem {
         }
     }
 
-    blood(x, y, count = 8) {
+    blood(x, y, count = 5) {
+        count = Math.min(count, 5);
         for (let i = 0; i < count; i++) {
             const angle = Utils.randomFloat(0, Math.PI * 2);
             const speed = Utils.randomFloat(1, 4);
             const vx = Math.cos(angle) * speed;
             const vy = Math.sin(angle) * speed;
-            this.emit(x, y, vx, vy, 20 + Utils.random(0, 15), 4 + Utils.random(0, 4), '#880000', {
+            this.emit(x, y, vx, vy, 15 + Utils.random(0, 10), 3 + Utils.random(0, 3), '#880000', {
                 gravity: 0.2,
                 friction: 0.98
             });
         }
     }
 
-    heal(x, y, count = 15) {
+    heal(x, y, count = 8) {
+        count = Math.min(count, 8);
         for (let i = 0; i < count; i++) {
             const angle = Utils.randomFloat(0, Math.PI * 2);
             const speed = Utils.randomFloat(1, 3);
             const vx = Math.cos(angle) * speed;
             const vy = Math.sin(angle) * speed - 2;
-            this.emit(x, y, vx, vy, 30 + Utils.random(0, 20), 5 + Utils.random(0, 5), '#00FF00', {
+            this.emit(x, y, vx, vy, 25 + Utils.random(0, 15), 4 + Utils.random(0, 4), '#00FF00', {
                 friction: 0.96,
                 rotationSpeed: 0.1
             });
         }
     }
 
-    magic(x, y, count = 20) {
+    magic(x, y, count = 10) {
+        count = Math.min(count, 10);
         const colors = ['#FF00FF', '#00FFFF', '#FF88FF', '#88FFFF'];
         for (let i = 0; i < count; i++) {
             const angle = Utils.randomFloat(0, Math.PI * 2);
@@ -243,7 +252,7 @@ class ParticleSystem {
             const vx = Math.cos(angle) * speed;
             const vy = Math.sin(angle) * speed;
             const color = Utils.randomElement(colors);
-            this.emit(x, y, vx, vy, 40 + Utils.random(0, 20), 4 + Utils.random(0, 6), color, {
+            this.emit(x, y, vx, vy, 30 + Utils.random(0, 15), 3 + Utils.random(0, 4), color, {
                 friction: 0.97,
                 rotationSpeed: 0.15,
                 type: 'star'
@@ -257,8 +266,18 @@ class ParticleSystem {
         }
     }
 
-    draw(ctx) {
+    draw(ctx, camera = { x: 0, y: 0 }) {
+        const viewX = camera.x;
+        const viewY = camera.y;
+        const viewW = 800;
+        const viewH = 600;
+        const margin = 50;
+
         for (const p of this.pool) {
+            if (!p.active) continue;
+            // Skip off-screen particles
+            if (p.x < viewX - margin || p.x > viewX + viewW + margin ||
+                p.y < viewY - margin || p.y > viewY + viewH + margin) continue;
             p.draw(ctx);
         }
     }

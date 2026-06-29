@@ -140,10 +140,17 @@ class BulletPool {
     }
 
     draw(ctx, camera) {
+        const margin = 50;
         for (const b of this.pool) {
+            if (!b.active) continue;
+            const screenX = b.x - camera.x;
+            const screenY = b.y - camera.y;
+            // Skip off-screen bullets
+            if (screenX < -margin || screenX > camera.width + margin ||
+                screenY < -margin || screenY > camera.height + margin) continue;
             b.draw(ctx, camera);
         }
-    }
+    },
 
     clear() {
         for (const b of this.pool) {

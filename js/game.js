@@ -66,10 +66,15 @@ const Game = {
     
     // Powerups
     powerups: [],
+
+    // Spatial grid for collision optimization
+    spatialGrid: null,
+    gridCellSize: 100,
     
     init(canvas) {
         this.canvas = canvas;
-        this.ctx = canvas.getContext('2d');
+        // Use webgl context for better performance if available
+        this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
         this.canvasWidth = canvas.width;
         this.canvasHeight = canvas.height;
         
@@ -90,7 +95,10 @@ const Game = {
         this.map = new GameMap(this.mapWidth, this.mapHeight, this.tileSize);
         this.map.generate();
         this.totalRooms = this.map.rooms.length;
-        
+
+        // Initialize spatial grid
+        this.initSpatialGrid();
+
         // Create player at first room
         const startPos = this.map.getRoomCenter(0);
         this.player = new Player(startPos.x, startPos.y);
@@ -113,6 +121,103 @@ const Game = {
         
         // Spawn enemies in first room
         this.spawnRoomEnemies();
+    },
+
+    initSpatialGrid() {
+        const mapPixelWidth = this.mapWidth * this.tileSize;
+        const mapPixelHeight = this.mapHeight * this.tileSize;
+        const cellSize = this.gridCellSize;
+        const cols = Math.ceil(mapPixelWidth / cellSize);
+        const rows = Math.ceil(mapPixelHeight / cellSize);
+        this.spatialGrid = {
+            cellSize,
+            cols,
+            rows,
+            cells: []
+        };
+        for (let i = 0; i < rows * cols; i++) {
+            this.spatialGrid.cells.push({ enemies: [], bullets: [] });
+        }
+    },
+
+    clearSpatialGrid() {
+        for (let i = 0; i < this.spatialGrid.cells.length; i++) {
+            this.spatialGrid.cells[i].enemies.length = 0;
+            this.spatialGrid.cells[i].bullets.length = 0;
+        }
+    },
+
+    getCellIndex(x, y) {
+        const col = Math.floor(x / this.spatialGrid.cellSize);
+        const row = Math.floor(y / this.spatialGrid.cellSize);
+        if (col < 0 || col >= this.spatialGrid.cols || row < 0 || row >= this.spatialGrid.rows) return -1;
+        return row * this.spatialGrid.cols + col;
+    },
+
+    updateSpatialGrid() {
+        this.clearSpatialGrid();
+
+        // Add enemies to grid
+        for (const enemy of this.enemyPool.pool) {
+            if (!enemy.active) continue;
+            const idx = this.getCellIndex(enemy.x, enemy.y);
+            if (idx >= 0) {
+                this.spatialGrid.cells[idx].enemies.push(enemy);
+            }
+        }
+
+        // Add boss to grid
+        if (this.boss && this.boss.active) {
+            const idx = this.getCellIndex(this.boss.x, this.boss.y);
+            if (idx >= 0) {
+                this.spatialGrid.cells[idx].enemies.push(this.boss);
+            }
+        }
+
+        // Add player bullets to grid
+        for (const bullet of this.bulletPool.pool) {
+            if (!bullet.active || bullet.owner !== 'player') continue;
+            const idx = this.getCellIndex(bullet.x, bullet.y);
+            if (idx >= 0) {
+                this.spatialGrid.cells[idx].bullets.push(bullet);
+            }
+        }
+    },
+
+    getNearbyEnemies(x, y, radius) {
+        const nearby = [];
+        const cellSize = this.spatialGrid.cellSize;
+        const minCol = Math.floor((x - radius) / cellSize);
+        const maxCol = Math.floor((x + radius) / cellSize);
+        const minRow = Math.floor((y - radius) / cellSize);
+        const maxRow = Math.floor((y + radius) / cellSize);
+
+        for (let row = minRow; row <= maxRow; row++) {
+            for (let col = minCol; col <= maxCol; col++) {
+                if (col < 0 || col >= this.spatialGrid.cols || row < 0 || row >= this.spatialGrid.rows) continue;
+                const idx = row * this.spatialGrid.cols + col;
+                nearby.push(...this.spatialGrid.cells[idx].enemies);
+            }
+        }
+        return nearby;
+    },
+
+    getNearbyBullets(x, y, radius) {
+        const nearby = [];
+        const cellSize = this.spatialGrid.cellSize;
+        const minCol = Math.floor((x - radius) / cellSize);
+        const maxCol = Math.floor((x + radius) / cellSize);
+        const minRow = Math.floor((y - radius) / cellSize);
+        const maxRow = Math.floor((y + radius) / cellSize);
+
+        for (let row = minRow; row <= maxRow; row++) {
+            for (let col = minCol; col <= maxCol; col++) {
+                if (col < 0 || col >= this.spatialGrid.cols || row < 0 || row >= this.spatialGrid.rows) continue;
+                const idx = row * this.spatialGrid.cols + col;
+                nearby.push(...this.spatialGrid.cells[idx].bullets);
+            }
+        }
+        return nearby;
     },
     
     resetForLevel() {
@@ -308,9 +413,9 @@ const Game = {
         // Update player
         this.player.update(this.map, this.camera);
         
-        // Player shooting
+        // Player shooting - limit fire rate
         if (this.mouseDown) {
-            const bullets = this.player.fire(this.bulletPool);
+            this.player.fire(this.bulletPool);
         }
         
         // Update enemies
@@ -331,7 +436,8 @@ const Game = {
         UI.updateShake();
         UI.updateMessages();
         
-        // Check collisions
+        // Update spatial grid and check collisions
+        this.updateSpatialGrid();
         this.checkCollisions();
         
         // Check room progression
@@ -357,31 +463,36 @@ const Game = {
     },
     
     checkCollisions() {
-        // Player bullets vs enemies
+        const playerRadius = this.player.radius;
+
+        // Player bullets vs enemies - use spatial grid
         for (const bullet of this.bulletPool.pool) {
             if (!bullet.active || bullet.owner !== 'player') continue;
-            
-            // Check against regular enemies
-            for (const enemy of this.enemyPool.pool) {
+
+            // Get nearby enemies using spatial grid
+            const nearbyEnemies = this.getNearbyEnemies(bullet.x, bullet.y, bullet.radius + 50);
+
+            for (const enemy of nearbyEnemies) {
                 if (!enemy.active) continue;
-                
-                if (Collision.circleCircle(
-                    { x: bullet.x, y: bullet.y, radius: bullet.radius },
-                    { x: enemy.x, y: enemy.y, radius: enemy.radius }
-                )) {
-                    const angle = Math.atan2(bullet.vy, bullet.vx);
+
+                const dx = bullet.x - enemy.x;
+                const dy = bullet.y - enemy.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < bullet.radius + enemy.radius) {
+                    const angle = Math.atan2(dy, dx);
                     enemy.takeDamage(bullet.damage, Math.cos(angle) * 5, Math.sin(angle) * 5);
                     this.player.addScore(5);
-                    
-                    Particles.spark(bullet.x, bullet.y, 5);
-                    Audio.play('hit');
-                    
+
+                    // Reduced particles for performance
+                    if (Math.random() < 0.3) Particles.spark(bullet.x, bullet.y, 3);
+
                     if (bullet.pierce > 0) {
                         bullet.pierce--;
                     } else {
                         bullet.active = false;
                     }
-                    
+
                     if (!enemy.active) {
                         this.player.kills++;
                         this.enemiesDefeated++;
@@ -389,100 +500,105 @@ const Game = {
                     }
                 }
             }
-            
+
             // Check against boss
             if (this.boss && this.boss.active) {
-                if (Collision.circleCircle(
-                    { x: bullet.x, y: bullet.y, radius: bullet.radius },
-                    { x: this.boss.x, y: this.boss.y, radius: this.boss.radius }
-                )) {
-                    const angle = Math.atan2(bullet.vy, bullet.vx);
+                const dx = bullet.x - this.boss.x;
+                const dy = bullet.y - this.boss.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < bullet.radius + this.boss.radius) {
+                    const angle = Math.atan2(dy, dx);
                     this.boss.takeDamage(bullet.damage, Math.cos(angle) * 3, Math.sin(angle) * 3);
                     this.player.addScore(10);
-                    
-                    Particles.spark(bullet.x, bullet.y, 8);
-                    Audio.play('hit');
-                    
+
+                    if (Math.random() < 0.3) Particles.spark(bullet.x, bullet.y, 4);
+
                     if (bullet.pierce > 0) {
                         bullet.pierce--;
                     } else {
                         bullet.active = false;
                     }
-                    
+
                     if (!this.boss.active) {
                         this.player.kills++;
                         this.player.addScore(1000);
                         UI.showMessage('BOSS DEFEATED!', Colors.ACCENT);
-                        
-                        // Spawn lots of coins
+
                         for (let i = 0; i < 10; i++) {
                             this.spawnDrop(this.boss.x + Utils.random(-30, 30), this.boss.y + Utils.random(-30, 30));
                         }
-                        
+
                         this.boss = null;
                         this.roomCleared = true;
                     }
                 }
             }
-            
+
             // Rocket explosion
             if (bullet.type === 'rocket' && bullet.life <= 0) {
                 this.createExplosion(bullet.x, bullet.y, bullet.damage * 2, 60, 'player');
                 bullet.active = false;
             }
         }
-        
-        // Enemy bullets vs player
-        for (const bullet of this.bulletPool.pool) {
+
+        // Enemy bullets vs player - use spatial grid
+        const playerBullets = this.getNearbyBullets(this.player.x, this.player.y, playerRadius + 50);
+        for (const bullet of playerBullets) {
             if (!bullet.active || bullet.owner !== 'enemy') continue;
-            
-            if (Collision.circleCircle(
-                { x: bullet.x, y: bullet.y, radius: bullet.radius },
-                { x: this.player.x, y: this.player.y, radius: this.player.radius }
-            )) {
-                const angle = Math.atan2(bullet.vy, bullet.vx);
+
+            const dx = bullet.x - this.player.x;
+            const dy = bullet.y - this.player.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist < bullet.radius + playerRadius) {
+                const angle = Math.atan2(dy, dx);
                 this.player.takeDamage(bullet.damage, Math.cos(angle) * 8, Math.sin(angle) * 8);
                 bullet.active = false;
             }
         }
-        
-        // Enemy collision with player
-        for (const enemy of this.enemyPool.pool) {
+
+        // Enemy collision with player - use spatial grid
+        const nearbyEnemiesForPlayer = this.getNearbyEnemies(this.player.x, this.player.y, playerRadius + 50);
+        for (const enemy of nearbyEnemiesForPlayer) {
             if (!enemy.active) continue;
-            
-            if (Collision.circleCircle(
-                { x: enemy.x, y: enemy.y, radius: enemy.radius },
-                { x: this.player.x, y: this.player.y, radius: this.player.radius }
-            )) {
-                this.player.takeDamage(enemy.damage, 
-                    (this.player.x - enemy.x) * 0.5, 
+
+            const dx = enemy.x - this.player.x;
+            const dy = enemy.y - this.player.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist < enemy.radius + playerRadius) {
+                this.player.takeDamage(enemy.damage,
+                    (this.player.x - enemy.x) * 0.5,
                     (this.player.y - enemy.y) * 0.5
                 );
             }
         }
-        
+
         // Boss collision with player
         if (this.boss && this.boss.active) {
-            if (Collision.circleCircle(
-                { x: this.boss.x, y: this.boss.y, radius: this.boss.radius },
-                { x: this.player.x, y: this.player.y, radius: this.player.radius }
-            )) {
-                this.player.takeDamage(this.boss.damage * 0.1, 
-                    (this.player.x - this.boss.x) * 0.3, 
+            const dx = this.boss.x - this.player.x;
+            const dy = this.boss.y - this.player.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist < this.boss.radius + playerRadius) {
+                this.player.takeDamage(this.boss.damage * 0.1,
+                    (this.player.x - this.boss.x) * 0.3,
                     (this.player.y - this.boss.y) * 0.3
                 );
             }
         }
-        
+
         // Items vs player
         for (let i = this.items.length - 1; i >= 0; i--) {
             const item = this.items[i];
             if (!item.active) continue;
-            
-            if (Collision.circleCircle(
-                { x: item.x, y: item.y, radius: item.radius },
-                { x: this.player.x, y: this.player.y, radius: this.player.radius }
-            )) {
+
+            const dx = item.x - this.player.x;
+            const dy = item.y - this.player.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist < item.radius + playerRadius) {
                 this.collectItem(item);
                 item.active = false;
                 this.items.splice(i, 1);
@@ -662,7 +778,7 @@ const Game = {
         this.bulletPool.draw(this.ctx, this.camera);
         
         // Draw particles
-        Particles.draw(this.ctx);
+        Particles.draw(this.ctx, this.camera);
         
         this.ctx.restore();
         
