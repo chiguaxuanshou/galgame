@@ -76,7 +76,7 @@ class Player {
         this.weapon = this.weapons[this.currentWeaponIndex];
     }
 
-    update(map) {
+    update(map, camera) {
         // Input handling
         let inputX = 0;
         let inputY = 0;

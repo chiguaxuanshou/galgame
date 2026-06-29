@@ -306,7 +306,7 @@ const Game = {
         if (this.state !== 'playing') return;
         
         // Update player
-        this.player.update(this.map);
+        this.player.update(this.map, this.camera);
         
         // Player shooting
         if (this.mouseDown) {
@@ -758,7 +758,7 @@ const Game = {
         UI.drawMinimap(this.ctx, this.map, this.player.x, this.player.y);
         
         // Weapon display
-        UI.drawWeaponDisplay(this.ctx, this.player, this.canvasWidth);
+        UI.drawWeaponDisplay(this.ctx, this.player, this.canvasWidth, this.canvasHeight);
         
         // Score
         UI.drawScore(this.ctx, this.player);
@@ -775,7 +775,7 @@ const Game = {
         }
         
         // Messages
-        UI.drawMessages(this.ctx, this.canvasHeight);
+        UI.drawMessages(this.ctx, this.canvasWidth, this.canvasHeight);
         
         // Controls
         UI.drawControls(this.ctx, this.canvasHeight);

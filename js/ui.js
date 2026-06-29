@@ -139,7 +139,7 @@ const UI = {
         map.drawMinimap(ctx, x, y, width, height, playerX, playerY);
     },
     
-    drawWeaponDisplay(ctx, player, canvasWidth) {
+    drawWeaponDisplay(ctx, player, canvasWidth, canvasHeight) {
         const startX = canvasWidth - (this.weaponBoxSize + this.weaponSpacing) * 3 - 20;
         const y = canvasHeight - this.weaponBoxSize - 20;
         
@@ -267,7 +267,7 @@ const UI = {
         ctx.fillText(this.bossName, x + width / 2, y - 10);
     },
     
-    drawMessages(ctx, canvasHeight) {
+    drawMessages(ctx, canvasWidth, canvasHeight) {
         let y = canvasHeight - 50;
         for (const msg of this.messages) {
             const alpha = Math.min(1, msg.timer / 30);
